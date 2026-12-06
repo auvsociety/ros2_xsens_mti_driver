@@ -151,7 +151,7 @@ bool StandardThread::isAlive(void) volatile const noexcept
 	}
 	return false;
 #else
-	return (pthread_kill(m_thread, 0) == 0);
+	return m_running.load() && (pthread_kill(m_thread, 0) == 0);
 #endif
 }
 
@@ -342,8 +342,13 @@ void StandardThread::stopThread(void) noexcept
 		locky.lock();
 #endif
 
+#ifdef _WIN32
 	if (!isAlive())
 		return;
+#else
+	if (m_thread == XSENS_INVALID_THREAD)
+		return;
+#endif
 
 	signalStopThread();
 #ifdef _WIN32
@@ -383,9 +388,8 @@ void StandardThread::stopThread(void) noexcept
 	//			return;
 	//	}
 	//#else
-	while (isAlive())
-		xsYield();
-	//#endif
+	// pthread_join blocks until the thread finishes; do not spin on isAlive(),
+	// since on glibc >= 2.34 pthread_kill(m_thread, 0) returns 0 until joined.
 	if (pthread_join(m_thread, NULL))
 	{
 		switch (errno)
@@ -452,6 +456,9 @@ void StandardThread::threadMain(void)
 			xsYield();
 	} while (!m_stop);
 	exitFunction();
+#ifndef _WIN32
+	m_running = false;
+#endif
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////

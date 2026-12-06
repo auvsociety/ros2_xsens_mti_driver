@@ -63,6 +63,8 @@
 #include "xdautils.hpp"
 #include "additional_logger_ros.hpp"
 
+#include <climits>
+#include <cstdlib>
 #include <vector>
 
 #include <xscontroller/xsscanner.h>
@@ -193,6 +195,13 @@ bool XdaInterface::connectDevice()
   bool checkDeviceID = false;
   std::string deviceId = "";
 
+  // Read device ID parameter if set (used in both scan and explicit-port modes)
+  get_parameter("device_id", deviceId);
+  if (deviceId != "") {
+    checkDeviceID = true;
+    RCLCPP_INFO(get_logger(), "Found device ID parameter: %s.", deviceId.c_str());
+  }
+
   // Check if scanning is enabled
   bool scan_for_devices = false;
   get_parameter("scan_for_devices", scan_for_devices);
@@ -210,17 +219,15 @@ bool XdaInterface::connectDevice()
       config_baudrate = XsBaud::numericToRate(config_baudrateParam);
     }
 
-    // Read device ID parameter if set
-    get_parameter("device_id", deviceId);
-    if (deviceId != "") {
-      checkDeviceID = true;
-      RCLCPP_INFO(get_logger(), "Found device ID parameter: %s.", deviceId.c_str());
-    }
-
-    // Read port parameter
+    // Read port parameter and resolve symlinks (/dev/serial/by-id/... or udev rules)
     std::string portName;
     get_parameter("port", portName);
     RCLCPP_INFO(get_logger(), "Found port name parameter: %s", portName.c_str());
+    char resolvedBuf[PATH_MAX];
+    if (realpath(portName.c_str(), resolvedBuf) != nullptr && portName != resolvedBuf) {
+      RCLCPP_INFO(get_logger(), "Resolved symlink %s -> %s", portName.c_str(), resolvedBuf);
+      portName = resolvedBuf;
+    }
     mtPort = XsPortInfo(portName, baudrate);
     RCLCPP_INFO(get_logger(), "Scanning port %s ...", portName.c_str());
     if (!XsScanner::scanPort(mtPort, baudrate) && !XsScanner::scanPort(mtPort, config_baudrate)) {
@@ -231,7 +238,8 @@ bool XdaInterface::connectDevice()
     }
   } else {
     RCLCPP_INFO(get_logger(), "Scanning for devices...");
-    XsPortInfoArray portInfoArray = XsScanner::scanPorts(baudrate);
+    // ignoreNonXsensDevices=false allows FTDI USB-UART bridges (e.g. 0403:6015)
+    XsPortInfoArray portInfoArray = XsScanner::scanPorts(baudrate, 100, false);
 
     for (auto const & portInfo : portInfoArray) {
       if (portInfo.deviceId().isMti() || portInfo.deviceId().isMtig()) {

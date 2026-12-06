@@ -99,7 +99,7 @@ private:
 	XsThreadId m_threadId;
 #else
 	pthread_attr_t m_attr;	//!< Duplicates m_stop functionality for external dependent classes such as Semaphore
-	bool m_running;			//!< Indicates that the thread is running
+	std::atomic_bool m_running;	//!< Indicates that the thread is running
 private:
 #endif
 	char* m_name;
